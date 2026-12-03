@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#16181a">
+<title>Lot GPS Planner</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#16181a;--card:#1f2225;--ink:#eeede8;--mut:#a0a3a8;--line:#363a3e;--flag:#ff6a1f;--blue:#2f8cff}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,system-ui,sans-serif;overflow:hidden}
+#map{position:fixed;inset:0;background:#222}
+.chip{position:fixed;z-index:500;background:rgba(22,24,26,.88);border:1px solid var(--line);border-radius:12px;padding:6px 10px;font-size:14px;backdrop-filter:blur(6px)}
+#gps{top:calc(env(safe-area-inset-top) + 10px);left:10px;max-width:58vw}
+#gps b{font:700 18px "Barlow Condensed"}
+.good{color:#5fd06a}.ok{color:#ffd23f}.bad{color:#ff5a4f}
+#cmp{top:calc(env(safe-area-inset-top) + 10px);right:10px;width:96px;height:118px;padding:6px;text-align:center}
+#rose{width:82px;height:82px;display:block;margin:0 auto}
+#hd{font:700 17px "Barlow Condensed";display:block}
+#cmpBtn{font-size:12px;min-height:30px;padding:0 6px;margin-top:2px}
+#zoomc{position:fixed;z-index:500;right:10px;top:calc(env(safe-area-inset-top) + 140px);display:flex;flex-direction:column;gap:6px}
+.sheet{position:fixed;z-index:600;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);border-radius:18px 18px 0 0;padding:8px 12px calc(env(safe-area-inset-bottom) + 10px);box-shadow:0 -6px 24px rgba(0,0,0,.4);max-height:72vh;display:flex;flex-direction:column}
+.grab{width:44px;height:5px;border-radius:3px;background:var(--line);margin:0 auto 8px;border:0;padding:0;min-height:5px}
+.live{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;margin-bottom:8px}
+#arrow{width:46px;height:46px;border-radius:50%;background:var(--bg);display:grid;place-items:center}
+#arrow svg{width:30px;height:30px;transition:transform .15s}
+#tape{font:700 34px/1 "Barlow Condensed";letter-spacing:.2px}
+#tapeSub{font-size:13px;color:var(--mut);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acts{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}
+button,select,input,textarea{font:600 15px Barlow,sans-serif;color:var(--ink)}
+button{min-height:44px;padding:0 14px;border-radius:11px;border:1px solid var(--line);background:#2a2e32;cursor:pointer;white-space:nowrap;flex:none}
+button.on{background:var(--ink);color:var(--bg)}
+button.pri{background:var(--flag);border-color:var(--flag);color:#1b0c02;font-weight:700}
+button.sq{width:44px;padding:0;font-size:20px}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--flag);outline-offset:2px}
+input,select,textarea{min-height:44px;font-weight:500;font-size:16px;padding:6px 10px;border-radius:9px;border:1px solid var(--line);background:var(--bg);width:100%}
+input[type=range]{padding:0;accent-color:var(--flag)}
+#more{overflow-y:auto;display:none;margin-top:10px;border-top:1px solid var(--line);padding-top:10px}
+.sheet.open #more{display:block}
+h3{font:700 19px "Barlow Condensed";margin:14px 0 8px}h3:first-child{margin-top:0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+label{font-size:13px;color:var(--mut);display:flex;flex-direction:column;gap:3px}
+.n{width:88px}
+.list .it{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.list .it .t{flex:1}.list .it small{color:var(--mut);display:block}
+.sw{width:14px;height:14px;border-radius:3px;flex:none}
+.mut{color:var(--mut);font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px}
+.grid button{white-space:normal;text-align:left;line-height:1.15;padding:6px 10px}
+.pin{width:18px;height:18px;border-radius:50%;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.6)}
+.pin.sel{outline:3px solid var(--flag);outline-offset:2px}
+.lbl{font:700 13px "Barlow Condensed";color:#fff;text-shadow:0 0 3px #000,0 0 3px #000,0 0 2px #000;white-space:nowrap;transform:translate(-50%,-50%);display:inline-block;pointer-events:none}
+.lbl.live{color:#ffd23f;font-size:16px}
+.me{width:18px;height:18px;border-radius:50%;background:var(--blue);border:3px solid #fff;box-shadow:0 0 0 2px rgba(47,140,255,.4)}
+.cone{position:absolute;left:-21px;top:-50px;width:60px;height:60px;pointer-events:none}
+#toast{position:fixed;z-index:700;left:50%;top:calc(env(safe-area-inset-top) + 140px);transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:10px;font-weight:600;display:none;max-width:90vw;text-align:center}
+.leaflet-control-attribution{font-size:9px!important}
+</style></head><body>
+<div id="map"></div>
+<div class="chip" id="gps">GPS: starting…</div>
+<div class="chip" id="cmp"><svg id="rose" viewBox="-50 -50 100 100" aria-label="Compass"><circle r="46" fill="#111" stroke="#444"/><g id="roseG"><path d="M0-40 L7 0 L0 -6 L-7 0Z" fill="#ff4b3a"/><path d="M0 40 L7 0 L0 6 L-7 0Z" fill="#ddd"/><text y="-28" text-anchor="middle" fill="#fff" font-size="12" font-weight="700" font-family="Barlow Condensed" dominant-baseline="middle">N</text><text y="30" text-anchor="middle" fill="#aaa" font-size="10" font-family="Barlow Condensed" dominant-baseline="middle">S</text><text x="30" text-anchor="middle" fill="#aaa" font-size="10" font-family="Barlow Condensed" dominant-baseline="middle">E</text><text x="-30" text-anchor="middle" fill="#aaa" font-size="10" font-family="Barlow Condensed" dominant-baseline="middle">W</text></g><path d="M0-49 L4-41 L-4-41Z" fill="var(--flag)"/></svg><span id="hd">—</span><button id="cmpBtn">Enable</button></div>
+<div id="zoomc"><button class="sq" id="zi" aria-label="Zoom in">+</button><button class="sq" id="zo" aria-label="Zoom out">−</button><button class="sq" id="fol" aria-label="Follow me" title="Follow me">◎</button></div>
+<div id="toast"></div>
+
+<div class="sheet" id="sheet">
+  <button class="grab" id="grab" aria-label="Expand panel"></button>
+  <div class="live">
+    <div id="arrow" title="Direction to target"><svg viewBox="-15 -15 30 30"><path d="M0-13 L8 9 L0 4 L-8 9Z" fill="var(--flag)"/></svg></div>
+    <div><div id="tape">—</div><div id="tapeSub">Waiting for GPS…</div></div>
+    <button id="tgtBtn" title="Change what the live tape measures to">Target</button>
+  </div>
+  <div class="acts">
+    <button class="pri" id="drop">Drop pin</button>
+    <button id="tapAdd">Tap to add</button>
+    <button id="newLine">New line</button>
+    <button id="newArea">New area</button>
+    <button id="undo">Undo</button>
+    <button id="moreBtn">More ▴</button>
+  </div>
+  <div id="more"></div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const R=6378137,D=Math.PI/180,M2F=3.28084,KEY='lotgps.v1';
+const off=(a,b)=>[(b.lng-a.lng)*D*R*Math.cos((a.lat+b.lat)/2*D),(b.lat-a.lat)*D*R];
+const dist=(a,b)=>Math.hypot(...off(a,b))*M2F;
+const brg=(a,b)=>{const[x,y]=off(a,b);return(Math.atan2(x,y)/D+360)%360};
+const mv=(a,eM,nM)=>({lat:a.lat+nM/R/D,lng:a.lng+eM/(R*Math.cos(a.lat*D))/D});
+const fmt=f=>f>=1000?Math.round(f).toLocaleString()+' ft':(Math.round(f*2)/2).toFixed(1)+' ft';
+const card=d=>['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'][Math.round(d/22.5)%16];
+const uid=()=>Math.random().toString(36).slice(2,9);
+const COL=['#ff6a1f','#2f8cff','#5fd06a','#ffd23f','#d05fd0','#4fd0c8','#ff5a7a'];
+const RECTS={house:{n:'House',w:27,h:56,c:'#2b2f33',r:135},deck:{n:'Back deck',w:12,h:26,c:'#a8774c',r:135},tub:{n:'Hot tub',w:7,h:7,c:'#3d8c97',r:0},yard:{n:'Fenced yard',w:56,h:56,c:'#5fae46',r:135},shed:{n:'Shed',w:12,h:8,c:'#8b7a63',r:135},conex:{n:'Conex 40′',w:8,h:40,c:'#5d6d7c',r:0},box:{n:'Custom area',w:20,h:20,c:'#ff6a1f',r:0}};
+const PRESET_N={house:'House 27×56 (Dream)',deck:'Back deck 12×26',tub:'Hot tub 7×7',yard:'Yard 56×56',shed:'Shed 8×12',conex:'Conex 8×40',box:'Custom 20×20'};
+
+let S={shapes:[],active:null,view:null,decl:0,avg:10},sel=null,target=null,me=null,heading=null,follow=false,tapAdd=false,undoS=[],collecting=null;
+try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.shapes)S=Object.assign(S,d)}catch(e){}
+const save=()=>{try{S.view={c:map.getCenter(),z:map.getZoom()};localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const snap=()=>{undoS.push(JSON.stringify(S.shapes));if(undoS.length>80)undoS.shift()};
+const toast=t=>{const el=$('#toast');el.textContent=t;el.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>el.style.display='none',2600)};
+const shp=id=>S.shapes.find(s=>s.id===id);
+function findPin(pid){for(const s of S.shapes)if(s.pts)for(const p of s.pts)if(p.id===pid)return{s,p};return null}
+
+const map=L.map('map',{zoomControl:false,maxZoom:23,attributionControl:true});
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:19,maxZoom:23,attribution:'Imagery © Esri, Maxar, Earthstar Geographics'}).addTo(map);
+if(S.view)map.setView(S.view.c,S.view.z);else map.setView([44.2726,-121.1739],17);
+map.on('moveend',save);
+map.on('dragstart',()=>{if(follow){follow=false;$('#fol').classList.remove('on')}});
+const drawn=L.layerGroup().addTo(map),liveG=L.layerGroup().addTo(map);
+let meMk=null,accC=null;
+
+// ---------- geometry for rectangles ----------
+function corners(r){const c=r.c,hw=r.w/2/M2F,hh=r.h/2/M2F,a=r.r*D,u=[Math.sin(a),Math.cos(a)],v=[Math.cos(a),-Math.sin(a)];
+  return[[1,1],[1,-1],[-1,-1],[-1,1]].map(([i,j])=>mv(c,u[0]*hh*i+v[0]*hw*j,u[1]*hh*i+v[1]*hw*j))}
+const areaFt=pts=>{if(pts.length<3)return 0;const o=pts[0];let a=0;const q=pts.map(p=>off(o,p));for(let i=0;i<q.length;i++){const[x1,y1]=q[i],[x2,y2]=q[(i+1)%q.length];a+=x1*y2-x2*y1}return Math.abs(a/2)*M2F*M2F};
+const lenFt=(pts,closed)=>{let t=0;for(let i=1;i<pts.length;i++)t+=dist(pts[i-1],pts[i]);if(closed&&pts.length>2)t+=dist(pts[pts.length-1],pts[0]);return t};
+const lbl=(ll,t,cls='')=>L.marker(ll,{interactive:false,icon:L.divIcon({className:'',html:`<span class="lbl ${cls}">${esc(t)}</span>`,iconSize:[0,0]})});
+const mid=(a,b)=>({lat:(a.lat+b.lat)/2,lng:(a.lng+b.lng)/2});
+
+function draw(){
+  drawn.clearLayers();
+  for(const s of S.shapes){
+    if(s.kind==='rect'){
+      const cs=corners(s),on=sel===s.id;
+      L.polygon(cs,{color:on?'#ff6a1f':s.col,weight:on?3:2,fillColor:s.col,fillOpacity:s.key==='yard'?.18:.55,dashArray:on?'8 5':null}).on('click',e=>{L.DomEvent.stop(e);select(s.id)}).addTo(drawn);
+      if(s.key==='house')L.polyline([cs[0],cs[1]],{color:'#ff6a1f',weight:5}).addTo(drawn);
+      lbl(s.c,`${s.n} ${s.w}×${s.h}`).addTo(drawn);
+      if(on){const h=L.marker(s.c,{draggable:true,icon:L.divIcon({className:'',html:'<div class="pin sel" style="background:#ff6a1f;width:26px;height:26px"></div>',iconSize:[26,26],iconAnchor:[13,13]})});
+        h.on('dragstart',snap).on('dragend',e=>{s.c={lat:e.target.getLatLng().lat,lng:e.target.getLatLng().lng};save();draw();panel()}).addTo(drawn)}
+      continue}
+    const pts=s.pts,ll=pts.map(p=>[p.lat,p.lng]),closed=s.kind==='area';
+    if(pts.length>1){(closed&&pts.length>2?L.polygon(ll,{color:s.col,weight:3,fillOpacity:.15}):L.polyline(ll,{color:s.col,weight:3})).on('click',e=>{L.DomEvent.stop(e);select(s.id)}).addTo(drawn);
+      for(let i=1;i<pts.length;i++)lbl(mid(pts[i-1],pts[i]),fmt(dist(pts[i-1],pts[i]))).addTo(drawn);
+      if(closed&&pts.length>2)lbl(mid(pts[pts.length-1],pts[0]),fmt(dist(pts[pts.length-1],pts[0]))).addTo(drawn)}
+    pts.forEach((p,i)=>{const on=sel===p.id||target===p.id;
+      L.marker([p.lat,p.lng],{draggable:true,icon:L.divIcon({className:'',html:`<div class="pin ${on?'sel':''}" style="background:${s.col}"></div>`,iconSize:[18,18],iconAnchor:[9,9]})})
+       .on('click',e=>{L.DomEvent.stop(e);select(p.id);target=p.id;live()})
+       .on('dragstart',snap).on('dragend',e=>{const g=e.target.getLatLng();p.lat=g.lat;p.lng=g.lng;p.moved=true;save();draw();panel();live()}).addTo(drawn);
+      if(p.n)lbl(mv(p,0,-2.2),p.n).addTo(drawn)});
+  }
+}
+function select(id){sel=id;draw();openMore(true);panel()}
+
+// ---------- live position ----------
+function onFix(pos){
+  const c=pos.coords;me={lat:c.latitude,lng:c.longitude,acc:c.accuracy*M2F,t:pos.timestamp};
+  if(c.heading!=null&&!isNaN(c.heading)&&c.speed>0.7&&heading==null)setHeading(c.heading,true);
+  if(collecting)collecting.fixes.push({...me});
+  const cls=me.acc<=10?'good':me.acc<=25?'ok':'bad';
+  $('#gps').innerHTML=`GPS <b class="${cls}">±${Math.round(me.acc)} ft</b>`;
+  if(!meMk){meMk=L.marker(me,{interactive:false,zIndexOffset:1000,icon:L.divIcon({className:'',html:'<div style="position:relative"><svg class="cone" id="cone" viewBox="-30 -30 60 60" style="display:none"><path d="M0 0 L-14 -28 A31 31 0 0 1 14 -28Z" fill="rgba(47,140,255,.45)"/></svg><div class="me"></div></div>',iconSize:[18,18],iconAnchor:[9,9]})}).addTo(map);accC=L.circle(me,{radius:c.accuracy,color:'#2f8cff',weight:1,fillOpacity:.1,interactive:false}).addTo(map);
+    if(!S.view)map.setView(me,19)}
+  meMk.setLatLng(me);accC.setLatLng(me).setRadius(c.accuracy);
+  if(follow)map.panTo(me,{animate:true});
+  live();
+}
+function onErr(e){$('#gps').innerHTML=`<span class="bad">GPS off</span> — ${e.code===1?'allow location for this site':'no signal yet'}`}
+if('geolocation'in navigator)navigator.geolocation.watchPosition(onFix,onErr,{enableHighAccuracy:true,maximumAge:0,timeout:30000});else onErr({code:2});
+
+// ---------- compass ----------
+function setHeading(h,fromGps){heading=((h+(fromGps?0:+S.decl||0))%360+360)%360;
+  $('#roseG').setAttribute('transform',`rotate(${-heading})`);$('#hd').textContent=`${Math.round(heading)}° ${card(heading)}`;
+  const cone=document.getElementById('cone');if(cone){cone.style.display='block';cone.style.transform=`rotate(${heading}deg)`}
+  live()}
+let absSeen=false;
+function orient(e,abs){
+  if(e.webkitCompassHeading!=null){setHeading(e.webkitCompassHeading+(screen.orientation?.angle||0));return}
+  if(abs){absSeen=true}else if(absSeen||!e.absolute)return;
+  if(e.alpha!=null)setHeading(360-e.alpha+(screen.orientation?.angle||0))}
+function startCompass(){
+  const go=()=>{addEventListener('deviceorientationabsolute',e=>orient(e,true));addEventListener('deviceorientation',e=>orient(e,false));$('#cmpBtn').style.display='none';setTimeout(()=>{if(heading==null)$('#hd').textContent='No sensor'},3000)};
+  if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function')DeviceOrientationEvent.requestPermission().then(r=>r==='granted'?go():toast('Compass permission was declined')).catch(()=>toast('Compass not available'));else go()}
+$('#cmpBtn').onclick=startCompass;
+if(!(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'))startCompass();
+
+// ---------- live tape ----------
+function tgtPoint(){
+  if(target){const f=findPin(target);if(f)return{ll:f.p,n:f.p.n||`${f.s.n} pin ${f.s.pts.indexOf(f.p)+1}`}}
+  const a=shp(S.active);if(a&&a.pts&&a.pts.length){const p=a.pts[a.pts.length-1];return{ll:p,n:`last pin of ${a.n}`}}
+  return null}
+function live(){
+  liveG.clearLayers();const t=tgtPoint();
+  if(!me){return}
+  if(!t){$('#tape').textContent=`±${Math.round(me.acc)} ft`;$('#tapeSub').textContent='Drop a pin — distances from it update live as you walk';$('#arrow svg').style.transform='';return}
+  const d=dist(me,t.ll),b=brg(me,t.ll);
+  $('#tape').textContent=fmt(d);
+  $('#tapeSub').textContent=`to ${t.n} · bearing ${Math.round(b)}° ${card(b)}`;
+  $('#arrow svg').style.transform=`rotate(${heading==null?b:b-heading}deg)`;
+  L.polyline([me,t.ll],{color:'#ffd23f',weight:2,dashArray:'6 6',interactive:false}).addTo(liveG);
+  if(map.getZoom()>=18)lbl(mid(me,t.ll),fmt(d),'live').addTo(liveG);
+}
+$('#tgtBtn').onclick=()=>{target=null;live();toast('Tape now measures to the last pin of the active line/area. Tap any pin to measure to it.')};
+
+// ---------- pins ----------
+function activeShape(kind){let a=shp(S.active);if(!a||a.kind==='rect'){a=newShape(kind||'points')}return a}
+function newShape(kind){const n={line:'Line',area:'Area',points:'Points'}[kind];const s={id:uid(),kind,n:`${n} ${S.shapes.filter(x=>x.kind===kind).length+1}`,col:COL[S.shapes.length%COL.length],pts:[]};S.shapes.push(s);S.active=s.id;save();panel();return s}
+function addPin(ll,acc,nfix){snap();const s=activeShape();const p={id:uid(),lat:ll.lat,lng:ll.lng,acc:acc!=null?+acc.toFixed(1):null,n:'',nfix:nfix||0};s.pts.push(p);target=null;save();draw();live();panel();
+  toast(acc!=null?`Pin ${s.pts.length} dropped on ${s.n} · ±${Math.round(acc)} ft${nfix>1?` (avg of ${nfix})`:''}`:`Pin added to ${s.n}`)}
+$('#drop').onclick=()=>{
+  if(collecting){finishAvg();return}
+  if(!me){toast('No GPS fix yet');return}
+  const secs=+S.avg;if(!secs){addPin(me,me.acc,1);return}
+  collecting={fixes:[{...me}],end:Date.now()+secs*1000};
+  const tick=()=>{if(!collecting)return;const left=Math.ceil((collecting.end-Date.now())/1000);if(left<=0){finishAvg();return}$('#drop').textContent=`Averaging ${left}s · tap to stop`;setTimeout(tick,250)};tick()};
+function finishAvg(){const f=collecting.fixes;collecting=null;$('#drop').textContent='Drop pin';
+  let sw=0,la=0,ln=0,acc=0;for(const x of f){const w=1/Math.max(x.acc,1)**2;sw+=w;la+=x.lat*w;ln+=x.lng*w;acc+=x.acc}
+  addPin({lat:la/sw,lng:ln/sw},acc/f.length,f.length)}
+$('#tapAdd').onclick=()=>{tapAdd=!tapAdd;$('#tapAdd').classList.toggle('on',tapAdd);toast(tapAdd?'Tap the map to add pins to the active line/area':'Tap-to-add off')};
+map.on('click',e=>{if(tapAdd)addPin(e.latlng,null);else if(sel){sel=null;draw();panel()}});
+$('#newLine').onclick=()=>{newShape('line');toast('New line — drop pins along it');draw()};
+$('#newArea').onclick=()=>{newShape('area');toast('New area — drop a pin at each corner');draw()};
+$('#undo').onclick=()=>{const u=undoS.pop();if(!u){toast('Nothing to undo');return}S.shapes=JSON.parse(u);save();draw();panel();live()};
+$('#zi').onclick=()=>map.zoomIn();$('#zo').onclick=()=>map.zoomOut();
+$('#fol').onclick=()=>{follow=!follow;$('#fol').classList.toggle('on',follow);if(follow&&me)map.setView(me,Math.max(map.getZoom(),19))};
+
+// ---------- panel ----------
+function openMore(force){const sh=$('#sheet');const o=force===true?true:!sh.classList.contains('open');sh.classList.toggle('open',o);$('#moreBtn').textContent=o?'Less ▾':'More ▴';if(o)panel()}
+$('#moreBtn').onclick=openMore;$('#grab').onclick=openMore;
+function panel(){
+  if(!$('#sheet').classList.contains('open'))return;
+  let h='';
+  const s=shp(sel),pf=!s&&sel?findPin(sel):null;
+  if(s&&s.kind==='rect'){
+    h+=`<h3>${esc(s.n)}</h3><div class="row"><label style="flex:1">Name<input data-f="n" value="${esc(s.n)}"></label><label>Width ft<input class="n" data-f="w" type="number" inputmode="decimal" step="0.5" value="${s.w}"></label><label>Length ft<input class="n" data-f="h" type="number" inputmode="decimal" step="0.5" value="${s.h}"></label></div>
+    <label>Rotation ${s.key==='house'?'(orange edge = Prow end)':''} · <b id="rv">${Math.round(s.r)}° ${card(s.r)}</b><input type="range" data-f="r" min="0" max="359" value="${Math.round(s.r)}"></label>
+    <div class="row" style="margin-top:8px"><button data-rot="-5">⟲ 5°</button><button data-rot="-1">⟲ 1°</button><button data-rot="1">⟳ 1°</button><button data-rot="5">⟳ 5°</button></div>
+    <div class="row"><button data-nudge="0,1">↑ 0.5′</button><button data-nudge="0,-1">↓ 0.5′</button><button data-nudge="-1,0">← 0.5′</button><button data-nudge="1,0">→ 0.5′</button></div>
+    <div class="row"><button data-act="here">Center on my position</button><button data-act="del">Delete</button></div><p class="mut">Drag the orange handle to move it. Nudges move it half a foot north, south, west or east.</p>`;
+  }else if(pf){const{s:ps,p}=pf,i=ps.pts.indexOf(p);
+    h+=`<h3>Pin ${i+1} on ${esc(ps.n)}</h3><div class="row"><label style="flex:1">Label (e.g. NE corner stake, well head)<input data-pf="n" value="${esc(p.n||'')}"></label></div>
+    <p class="mut">${p.acc!=null?`Recorded at ±${Math.round(p.acc)} ft${p.nfix>1?`, average of ${p.nfix} fixes`:''}`:'Placed by tapping the map'}${p.moved?' · moved by hand':''} · ${p.lat.toFixed(7)}, ${p.lng.toFixed(7)}</p>
+    <div class="row"><button data-act="tgt">Measure to this pin</button><button data-act="delpin">Delete pin</button></div>`;
+  }else if(s){h+=`<h3>${esc(s.n)}</h3><div class="row"><label style="flex:1">Name<input data-f="n" value="${esc(s.n)}"></label></div><div class="row"><button data-act="act">Make active</button><button data-act="del">Delete</button></div>`}
+  h+=`<h3>Lines, areas &amp; pins</h3><div class="list">${S.shapes.length?S.shapes.map(x=>{const L2=x.kind==='rect'?`${x.w}×${x.h} ft · ${Math.round(x.r)}°`:x.kind==='area'?`${x.pts.length} pins · ${fmt(lenFt(x.pts,true))} around · ${Math.round(areaFt(x.pts)).toLocaleString()} sq ft (${(areaFt(x.pts)/43560).toFixed(2)} ac)`:`${x.pts.length} pins${x.kind==='line'?' · '+fmt(lenFt(x.pts)):''}`;
+    return`<div class="it"><span class="sw" style="background:${x.col}"></span><div class="t">${esc(x.n)}${S.active===x.id?' <b style="color:var(--flag)">· active</b>':''}<small>${L2}</small></div><button data-sel="${x.id}">Edit</button>${x.kind!=='rect'&&S.active!==x.id?`<button data-active="${x.id}">Use</button>`:''}</div>`}).join(''):'<p class="mut">Nothing yet. Walk to a corner stake and tap Drop pin.</p>'}</div>`;
+  h+=`<h3>Place a footprint</h3><div class="grid">${Object.keys(RECTS).map(k=>`<button data-rect="${k}"><span class="sw" style="background:${RECTS[k].c};display:inline-block;vertical-align:-2px;margin-right:6px"></span>${PRESET_N[k]}</button>`).join('')}</div><p class="mut">Drops at your position (or map center). The house starts with its Prow end facing SE.</p>`;
+  h+=`<h3>Settings</h3><div class="row"><label>Pin averaging<select data-set="avg">${[[0,'Off — instant'],[5,'5 seconds'],[10,'10 seconds'],[30,'30 seconds'],[60,'60 seconds']].map(([v,t])=>`<option value="${v}" ${+S.avg===v?'selected':''}>${t}</option>`).join('')}</select></label><label>Compass correction °<input class="n" data-set="decl" type="number" inputmode="decimal" value="${S.decl}"></label></div>
+  <p class="mut">Averaging: stand still on the spot; the pin is the accuracy-weighted mean of every fix in that window. Compass correction adds degrees to the phone's heading — use it if your phone reports magnetic north and you want true north.</p>`;
+  h+=`<h3>Export / back up</h3><div class="row"><button data-act="dl">Download GeoJSON</button><button data-act="kml">Download KML (Google Earth)</button><button data-act="copy">Copy</button></div>
+  <textarea id="imp" rows="3" placeholder="Paste a copied layout to load it" style="min-height:70px;font:13px ui-monospace,monospace"></textarea><div class="row" style="margin-top:8px"><button data-act="imp">Load pasted layout</button><button data-act="clear" id="clr">Clear everything</button></div>`;
+  $('#more').innerHTML=h;
+}
+const M=$('#more');
+M.addEventListener('focusin',e=>{if(e.target.matches('[data-f],[data-pf]'))snap()});
+M.addEventListener('input',e=>{const t=e.target,s=shp(sel);
+  if(t.dataset.f&&s){const f=t.dataset.f;if(f==='n')s.n=t.value;else{const v=parseFloat(t.value);if(!(v>=0))return;s[f]=v;if(f==='r')$('#rv').textContent=`${Math.round(v)}° ${card(v)}`}draw();save()}
+  if(t.dataset.pf){const f=findPin(sel);if(f){f.p.n=t.value;draw();save()}}
+  if(t.dataset.set==='decl'){S.decl=parseFloat(t.value)||0;save()}});
+M.addEventListener('change',e=>{if(e.target.dataset.set==='avg'){S.avg=+e.target.value;save()}if(e.target.dataset.f)panel()});
+M.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset,s=shp(sel);
+  if(d.sel){select(d.sel);M.scrollTop=0;const x=shp(d.sel);if(x){const b2=x.kind==='rect'?L.latLngBounds(corners(x)):x.pts.length?L.latLngBounds(x.pts.map(p=>[p.lat,p.lng])):null;if(b2)map.fitBounds(b2.pad(.5),{maxZoom:21})}return}
+  if(d.active){S.active=d.active;target=null;save();panel();live();return}
+  if(d.rect){snap();const k=d.rect,P=RECTS[k],c=me?{lat:me.lat,lng:me.lng}:map.getCenter();const r={id:uid(),kind:'rect',key:k,n:P.n,w:P.w,h:P.h,r:P.r,col:P.c,c:{lat:c.lat,lng:c.lng}};S.shapes.push(r);save();select(r.id);M.scrollTop=0;return}
+  if(d.rot&&s){snap();s.r=((s.r+ +d.rot)%360+360)%360;save();draw();panel();return}
+  if(d.nudge&&s){snap();const[x,y]=d.nudge.split(',').map(Number);s.c=mv(s.c,x*.5/M2F,y*.5/M2F);save();draw();return}
+  const a=d.act;
+  if(a==='here'&&s){if(!me){toast('No GPS fix yet');return}snap();s.c={lat:me.lat,lng:me.lng};save();draw()}
+  if(a==='del'&&s){snap();S.shapes=S.shapes.filter(x=>x!==s);if(S.active===s.id)S.active=null;sel=null;save();draw();panel();live()}
+  if(a==='act'&&s){S.active=s.id;save();panel();live()}
+  if(a==='tgt'){target=sel;live();openMore(false)}
+  if(a==='delpin'){const f=findPin(sel);if(f){snap();f.s.pts=f.s.pts.filter(p=>p!==f.p);if(target===sel)target=null;sel=null;save();draw();panel();live()}}
+  if(a==='dl')dl('lot-plan.geojson',JSON.stringify(geo(),null,1),'application/geo+json');
+  if(a==='kml')dl('lot-plan.kml',kml(),'application/vnd.google-earth.kml+xml');
+  if(a==='copy')navigator.clipboard.writeText(JSON.stringify({shapes:S.shapes})).then(()=>toast('Layout copied')).catch(()=>{$('#imp').value=JSON.stringify({shapes:S.shapes});toast('Copy blocked — it’s in the box; select and copy')});
+  if(a==='imp'){try{const x=JSON.parse($('#imp').value);if(!Array.isArray(x.shapes))throw 0;snap();S.shapes=x.shapes;S.active=null;sel=null;save();draw();panel();toast('Layout loaded')}catch(_){toast('That isn’t a copied layout')}}
+  if(a==='clear'){if(b.dataset.armed){snap();S.shapes=[];S.active=null;sel=null;target=null;save();draw();panel();live();toast('Cleared — Undo brings it back')}else{b.dataset.armed=1;b.textContent='Tap again to clear';setTimeout(()=>{b.textContent='Clear everything';delete b.dataset.armed},3000)}}
+});
+function geo(){return{type:'FeatureCollection',features:S.shapes.flatMap(s=>{
+  if(s.kind==='rect'){const c=corners(s).map(p=>[p.lng,p.lat]);return[{type:'Feature',properties:{name:s.n,width_ft:s.w,length_ft:s.h,rotation_deg:s.r},geometry:{type:'Polygon',coordinates:[[...c,c[0]]]}}]}
+  const c=s.pts.map(p=>[p.lng,p.lat]),out=s.pts.map((p,i)=>({type:'Feature',properties:{name:p.n||`${s.n} pin ${i+1}`,accuracy_ft:p.acc},geometry:{type:'Point',coordinates:[p.lng,p.lat]}}));
+  if(s.kind==='line'&&c.length>1)out.push({type:'Feature',properties:{name:s.n,length_ft:+lenFt(s.pts).toFixed(1)},geometry:{type:'LineString',coordinates:c}});
+  if(s.kind==='area'&&c.length>2)out.push({type:'Feature',properties:{name:s.n,area_sqft:Math.round(areaFt(s.pts))},geometry:{type:'Polygon',coordinates:[[...c,c[0]]]}});
+  return out})}}
+function kml(){const x=s=>esc(s);let b='';for(const f of geo().features){const g=f.geometry,cs=(g.type==='Point'?[g.coordinates]:g.type==='LineString'?g.coordinates:g.coordinates[0]).map(c=>c.join(',')+',0').join(' ');
+  b+=`<Placemark><name>${x(f.properties.name)}</name>${g.type==='Point'?`<Point><coordinates>${cs}</coordinates></Point>`:g.type==='LineString'?`<LineString><coordinates>${cs}</coordinates></LineString>`:`<Polygon><outerBoundaryIs><LinearRing><coordinates>${cs}</coordinates></LinearRing></outerBoundaryIs></Polygon>`}</Placemark>`}
+  return`<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Lot plan</name>${b}</Document></kml>`}
+function dl(name,text,type){const u=URL.createObjectURL(new Blob([text],{type})),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000)}
+
+draw();live();
+if(!isSecureContext)$('#gps').innerHTML='<span class="bad">Open over https</span> for GPS';
+}
+</script>
+</body></html>

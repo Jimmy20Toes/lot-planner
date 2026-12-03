@@ -1,1 +1,14 @@
-# lot-planner
+# Lot Planner
+
+Live GPS site planner for laying out the house, yard, and outbuildings on the lot.
+
+Open on your phone: https://jimmy20toes.github.io/lot-planner/
+
+- Satellite map with your live position and GPS accuracy
+- Drop pins (averaged over several seconds) to build lines and areas with lengths and square footage
+- Live tape: distance and direction from where you stand to any pin, to 0.5 ft
+- Compass heading
+- Footprints for the house (27×56), yard, shed, deck, hot tub, and conex, rotatable and nudgeable
+- Export GeoJSON or KML (Google Earth)
+
+Your layout is saved only in your phone's browser, not in this repo.
