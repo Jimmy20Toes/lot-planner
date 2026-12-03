@@ -68,7 +68,7 @@ label{font-size:13px;color:var(--mut);display:flex;flex-direction:column;gap:3px
 .badge{font-size:12px;padding:2px 7px;border-radius:6px;background:var(--line)}.badge.done{background:#2f6b36}.badge.skip{background:#4a4d52}
 </style></head><body>
 <div id="map"></div>
-<div class="chip" id="gps">GPS: starting…</div>
+<button class="chip" id="gps" style="color:var(--ink);font-weight:500;text-align:left">GPS: starting…</button>
 <div class="chip" id="cmp"><svg id="rose" viewBox="-50 -50 100 100" aria-label="Compass"><circle r="46" fill="#111" stroke="#444"/><g id="roseG"><path d="M0-40 L7 0 L0 -6 L-7 0Z" fill="#ff4b3a"/><path d="M0 40 L7 0 L0 6 L-7 0Z" fill="#ddd"/><text y="-28" text-anchor="middle" fill="#fff" font-size="12" font-weight="700" font-family="Barlow Condensed" dominant-baseline="middle">N</text><text y="30" text-anchor="middle" fill="#aaa" font-size="10" font-family="Barlow Condensed" dominant-baseline="middle">S</text><text x="30" text-anchor="middle" fill="#aaa" font-size="10" font-family="Barlow Condensed" dominant-baseline="middle">E</text><text x="-30" text-anchor="middle" fill="#aaa" font-size="10" font-family="Barlow Condensed" dominant-baseline="middle">W</text></g><path d="M0-49 L4-41 L-4-41Z" fill="var(--flag)"/></svg><span id="hd">—</span><button id="cmpBtn">Enable</button></div>
 <div id="zoomc"><button class="sq" id="zi" aria-label="Zoom in">+</button><button class="sq" id="zo" aria-label="Zoom out">−</button><button class="sq" id="fol" aria-label="Follow me" title="Follow me">◎</button></div>
 <div id="toast"></div>
@@ -253,8 +253,19 @@ function onFix(pos){
   if(follow)map.panTo(me,{animate:true});
   live();
 }
-function onErr(e){$('#gps').innerHTML=`<span class="bad">GPS off</span> — ${e.code===1?'allow location for this site':'no signal yet'}`}
-if('geolocation'in navigator)navigator.geolocation.watchPosition(onFix,onErr,{enableHighAccuracy:true,maximumAge:0,timeout:30000});else onErr({code:2});
+let watchId=null,denied=false;const GO={enableHighAccuracy:true,maximumAge:0,timeout:30000};
+function onErr(e){denied=e.code===1;$('#gps').innerHTML=e.code===1?'<span class="bad">Location blocked</span> · tap for help':`<span class="ok">No fix yet</span> · tap to retry`}
+function startGps(){if(!('geolocation'in navigator)){$('#gps').innerHTML='<span class="bad">No GPS in this browser</span>';return}
+  if(watchId!=null)navigator.geolocation.clearWatch(watchId);
+  $('#gps').innerHTML='GPS: asking…';
+  navigator.geolocation.getCurrentPosition(onFix,onErr,GO);watchId=navigator.geolocation.watchPosition(onFix,onErr,GO)}
+$('#gps').onclick=()=>{if(me&&!denied)return;if(denied){showHelp();return}startGps()};
+function showHelp(){openMore(true);$('#more').insertAdjacentHTML('afterbegin',`<div style="background:var(--bg);border:1px solid var(--flag);border-radius:12px;padding:10px;margin-bottom:10px"><h3 style="margin-top:0">Turn on location</h3>
+  <p class="mut" style="margin:0 0 6px"><b style="color:var(--ink)">iPhone:</b> Settings → Privacy &amp; Security → Location Services → On, then Safari Websites → While Using the App. Then in Safari, tap <b style="color:var(--ink)">aA</b> in the address bar → Website Settings → Location → Allow.</p>
+  <p class="mut" style="margin:0 0 6px"><b style="color:var(--ink)">Android:</b> tap the icon left of the address in Chrome → Permissions → Location → Allow, and make sure phone Location is on.</p>
+  <p class="mut" style="margin:0 0 8px">Open the link in Safari or Chrome itself; links opened inside other apps often can't use location.</p><button class="pri" id="gpsRetry">Try again</button></div>`);
+  $('#gpsRetry').onclick=()=>{openMore(false);startGps()}}
+if(navigator.permissions?.query)navigator.permissions.query({name:'geolocation'}).then(p=>{if(p.state==='granted')startGps();else $('#gps').innerHTML='<b style="color:var(--flag)">Tap to turn on GPS</b>';p.onchange=()=>{if(p.state==='granted')startGps()}}).catch(()=>startGps());else startGps();
 
 // ---------- compass ----------
 function setHeading(h,fromGps){heading=((h+(fromGps?0:+S.decl||0))%360+360)%360;
