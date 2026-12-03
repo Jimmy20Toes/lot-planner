@@ -55,6 +55,17 @@ label{font-size:13px;color:var(--mut);display:flex;flex-direction:column;gap:3px
 .cone{position:absolute;left:-21px;top:-50px;width:60px;height:60px;pointer-events:none}
 #toast{position:fixed;z-index:700;left:50%;top:calc(env(safe-area-inset-top) + 140px);transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:10px;font-weight:600;display:none;max-width:90vw;text-align:center}
 .leaflet-control-attribution{font-size:9px!important}
+#survey{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin-bottom:8px}
+#survey:empty{display:none}
+#survey .k{font-size:12px;color:var(--mut)}
+#survey .t{font:700 20px/1.1 "Barlow Condensed";margin:1px 0 3px}
+#survey .how{font-size:14px;color:var(--mut);margin:0 0 6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#survey .how.full{display:block}
+#survey .nav{display:flex;gap:6px;align-items:center}
+#survey .nav .st{flex:1;font-size:13px;text-align:center}
+.dots{display:flex;gap:3px;margin:4px 0 6px}.dots i{flex:1;height:4px;border-radius:2px;background:var(--line)}
+.dots i.done{background:#5fd06a}.dots i.skip{background:#7a7d82}.dots i.cur{background:var(--flag)}
+.badge{font-size:12px;padding:2px 7px;border-radius:6px;background:var(--line)}.badge.done{background:#2f6b36}.badge.skip{background:#4a4d52}
 </style></head><body>
 <div id="map"></div>
 <div class="chip" id="gps">GPS: starting…</div>
@@ -64,6 +75,7 @@ label{font-size:13px;color:var(--mut);display:flex;flex-direction:column;gap:3px
 
 <div class="sheet" id="sheet">
   <button class="grab" id="grab" aria-label="Expand panel"></button>
+  <div id="survey"></div>
   <div class="live">
     <div id="arrow" title="Direction to target"><svg viewBox="-15 -15 30 30"><path d="M0-13 L8 9 L0 4 L-8 9Z" fill="var(--flag)"/></svg></div>
     <div><div id="tape">—</div><div id="tapeSub">Waiting for GPS…</div></div>
@@ -71,6 +83,7 @@ label{font-size:13px;color:var(--mut);display:flex;flex-direction:column;gap:3px
   </div>
   <div class="acts">
     <button class="pri" id="drop">Drop pin</button>
+    <button id="stepsBtn">Survey</button>
     <button id="tapAdd">Tap to add</button>
     <button id="newLine">New line</button>
     <button id="newArea">New area</button>
@@ -97,8 +110,26 @@ const COL=['#ff6a1f','#2f8cff','#5fd06a','#ffd23f','#d05fd0','#4fd0c8','#ff5a7a'
 const RECTS={house:{n:'House',w:27,h:56,c:'#2b2f33',r:135},deck:{n:'Back deck',w:12,h:26,c:'#a8774c',r:135},tub:{n:'Hot tub',w:7,h:7,c:'#3d8c97',r:0},yard:{n:'Fenced yard',w:56,h:56,c:'#5fae46',r:135},shed:{n:'Shed',w:12,h:8,c:'#8b7a63',r:135},conex:{n:'Conex 40′',w:8,h:40,c:'#5d6d7c',r:0},box:{n:'Custom area',w:20,h:20,c:'#ff6a1f',r:0}};
 const PRESET_N={house:'House 27×56 (Dream)',deck:'Back deck 12×26',tub:'Hot tub 7×7',yard:'Yard 56×56',shed:'Shed 8×12',conex:'Conex 8×40',box:'Custom 20×20'};
 
-let S={shapes:[],active:null,view:null,decl:0,avg:10},sel=null,target=null,me=null,heading=null,follow=false,tapAdd=false,undoS=[],collecting=null;
+const STEPS=[
+ {id:'bound',t:'Property corners',kind:'area',min:3,col:'#ff6a1f',labels:['SW corner','NW corner','NE corner','SE corner'],how:'Stand on each property corner pin or stake and drop a pin. Start at the SW corner by the power pole and go clockwise. Add extra pins anywhere the line bends.'},
+ {id:'pole',t:'Power pole',kind:'pt',col:'#111111',how:'Stand at the base of the CEC pole just off the SW corner.'},
+ {id:'road',t:'Road edge along the frontage',kind:'line',min:2,col:'#bbbbbb',how:'Walk the edge of the road surface along your frontage. Drop a pin at each end and about every 50 ft.'},
+ {id:'ent',t:'Driveway entrances',kind:'points',min:2,col:'#ffd23f',labels:['Driveway entrance 1','Driveway entrance 2'],how:'Stand where each end of the loop driveway will meet the road, in the middle of the drive.'},
+ {id:'well',t:'Well head',kind:'pt',col:'#2f8cff',how:'Stand right at the well casing.'},
+ {id:'tank',t:'Septic tank lid',kind:'pt',col:'#8a5a2c',how:'Stand on the center of the septic tank lid or riser.'},
+ {id:'drain',t:'Septic drainfield',kind:'area',min:3,col:'#b0854a',how:'Drop a pin at each corner of the drainfield area. If the lines aren’t visible, use the Emperor as-built measurements to find them.'},
+ {id:'house',t:'House corners',kind:'area',min:4,col:'#eeeeee',labels:['Prow / Front corner','Prow / Back corner','End / Back corner','End / Front corner'],how:'Mark where you want each corner of the 27×56 home. The Prow end faces SE and Front is the living-room gable side. The labels show which corner is next.'},
+ {id:'deck',t:'Back deck corners',kind:'area',min:3,col:'#a8774c',how:'Optional. Mark the outer corners of the Back deck, including the hot tub bump-out and where the stairs come down.'},
+ {id:'drive',t:'Driveway loop centerline',kind:'line',min:2,col:'#d9d2c3',how:'Walk the middle of the planned loop from one entrance to the other. Drop a pin every 20–30 ft and at every bend.'},
+ {id:'yard',t:'Back yard fence corners',kind:'area',min:3,col:'#5fae46',labels:['Yard corner 1','Yard corner 2','Yard corner 3','Yard corner 4'],how:'Mark each corner of the 56×56 fenced yard off the Back of the house.'},
+ {id:'shed',t:'Shed corners',kind:'area',min:2,col:'#8b7a63',labels:['Shed corner 1','Shed corner 2','Shed corner 3','Shed corner 4'],how:'Mark the corners of the shed at the far north corner of the yard. Two corners along the fence also work if the size isn’t settled.'},
+ {id:'conex',t:'Conex container',kind:'points',min:2,col:'#5d6d7c',labels:['Conex door end','Conex closed end'],how:'Stand at the center of each end of where the 40′ container will sit, door end first.'},
+ {id:'power',t:'Power route to the house',kind:'line',min:2,col:'#ff5a7a',how:'Walk the path you want the buried power line to take, from the pole to the house’s meter location.'},
+ {id:'misc',t:'Anything else worth noting',kind:'points',min:1,col:'#d05fd0',how:'Trees to keep, big rocks, low spots, survey pins, the spot with the best view. Drop a pin and give it a label.'}
+];
+let S={shapes:[],active:null,view:null,decl:0,avg:10,sv:{on:true,i:0,st:{}}},sel=null,target=null,me=null,heading=null,follow=false,tapAdd=false,undoS=[],collecting=null;
 try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.shapes)S=Object.assign(S,d)}catch(e){}
+if(!S.sv)S.sv={on:!S.shapes.length,i:0,st:{}};
 const save=()=>{try{S.view={c:map.getCenter(),z:map.getZoom()};localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 const snap=()=>{undoS.push(JSON.stringify(S.shapes));if(undoS.length>80)undoS.shift()};
 const toast=t=>{const el=$('#toast');el.textContent=t;el.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>el.style.display='none',2600)};
@@ -198,22 +229,57 @@ $('#tgtBtn').onclick=()=>{target=null;live();toast('Tape now measures to the las
 // ---------- pins ----------
 function activeShape(kind){let a=shp(S.active);if(!a||a.kind==='rect'){a=newShape(kind||'points')}return a}
 function newShape(kind){const n={line:'Line',area:'Area',points:'Points'}[kind];const s={id:uid(),kind,n:`${n} ${S.shapes.filter(x=>x.kind===kind).length+1}`,col:COL[S.shapes.length%COL.length],pts:[]};S.shapes.push(s);S.active=s.id;save();panel();return s}
-function addPin(ll,acc,nfix){snap();const s=activeShape();const p={id:uid(),lat:ll.lat,lng:ll.lng,acc:acc!=null?+acc.toFixed(1):null,n:'',nfix:nfix||0};s.pts.push(p);target=null;save();draw();live();panel();
-  toast(acc!=null?`Pin ${s.pts.length} dropped on ${s.n} · ±${Math.round(acc)} ft${nfix>1?` (avg of ${nfix})`:''}`:`Pin added to ${s.n}`)}
-$('#drop').onclick=()=>{
+// ---------- guided survey ----------
+const curStep=()=>S.sv.on?STEPS[S.sv.i]:null;
+function stepShape(st,create){let s=S.shapes.find(x=>x.step===st.id);
+  if(!s&&create){s={id:uid(),step:st.id,kind:st.kind==='pt'?'points':st.kind,n:st.t,col:st.col,pts:[]};S.shapes.push(s)}return s}
+function stepStatus(st){const s=stepShape(st),n=s?s.pts.length:0;if(n>=(st.kind==='pt'?1:st.min))return'done';if(S.sv.st[st.id]==='skip')return'skip';return n?'part':'todo'}
+function goStep(i){S.sv.i=Math.max(0,Math.min(STEPS.length-1,i));S.sv.on=true;target=null;const st=STEPS[S.sv.i],s=stepShape(st);S.active=s?s.id:null;
+  if(s&&s.pts.length)map.fitBounds(L.latLngBounds(s.pts.map(p=>[p.lat,p.lng])).pad(.6),{maxZoom:20});
+  save();survey();live();panel();$('#stepsBtn').classList.add('on')}
+function survey(){
+  const el=$('#survey'),st=curStep();if(!st){el.innerHTML='';$('#stepsBtn').classList.remove('on');return}
+  const s=stepShape(st),n=s?s.pts.length:0,status=stepStatus(st);
+  const next=st.kind==='pt'?(n?'Recorded. Drop again to re-record it here.':'Drop one pin here.'):st.labels&&n<st.labels.length?`Next pin: <b style="color:var(--ink)">${esc(st.labels[n])}</b>`:`${n} pin${n===1?'':'s'} so far${n>=st.min?' · add more or tap Next':''}`;
+  el.innerHTML=`<div class="dots">${STEPS.map((x,i)=>`<i class="${i===S.sv.i?'cur':stepStatus(x)==='done'?'done':stepStatus(x)==='skip'?'skip':''}"></i>`).join('')}</div>
+  <div class="k">Step ${S.sv.i+1} of ${STEPS.length}${status==='done'?' · <span style="color:#5fd06a">done</span>':status==='skip'?' · skipped':''}</div>
+  <div class="t">${esc(st.t)}</div><p class="how" id="how">${esc(st.how)}</p><p class="k" style="margin:0 0 6px">${next}</p>
+  <div class="nav"><button id="svBack" ${S.sv.i?'':'disabled'}>◀ Back</button><button id="svSkip">Skip</button><span class="st"></span><button id="svList">All steps</button><button class="pri" id="svNext" style="background:${status==='done'?'var(--flag)':'#2a2e32'};color:${status==='done'?'#1b0c02':'var(--ink)'};border-color:${status==='done'?'var(--flag)':'var(--line)'}">${S.sv.i===STEPS.length-1?'Finish':'Next ▶'}</button></div>`;
+}
+$('#survey').addEventListener('click',e=>{const id=e.target.closest('button,#how')?.id;
+  if(id==='how'){e.target.classList.toggle('full');return}
+  const st=curStep();if(!st)return;
+  if(id==='svBack')goStep(S.sv.i-1);
+  if(id==='svSkip'){if(stepStatus(st)!=='done')S.sv.st[st.id]='skip';advance()}
+  if(id==='svNext'){if(S.sv.st[st.id]==='skip'&&stepStatus(st)==='done')delete S.sv.st[st.id];advance()}
+  if(id==='svList'){openMore(true);setTimeout(()=>$('#stepList')?.scrollIntoView({block:'start'}),50)}});
+function advance(){const i=STEPS.findIndex((x,j)=>j>S.sv.i&&!['done','skip'].includes(stepStatus(x)));
+  if(i>=0)goStep(i);else if(S.sv.i<STEPS.length-1)goStep(S.sv.i+1);else{const left=STEPS.filter(x=>stepStatus(x)!=='done').length;S.sv.on=false;save();survey();toast(left?`Survey closed — ${left} step${left>1?'s':''} still open in All steps`:'All steps done — export from More and send it over')}}
+$('#stepsBtn').onclick=()=>{if(S.sv.on){S.sv.on=false;save();survey()}else goStep(S.sv.i)};
+
+function addPin(ll,acc,nfix){snap();const st=curStep();let s,label='';
+  if(st){s=stepShape(st,true);S.active=s.id;
+    if(st.kind==='pt'){label=st.t;if(s.pts.length){Object.assign(s.pts[0],{lat:ll.lat,lng:ll.lng,acc:acc!=null?+acc.toFixed(1):null,nfix:nfix||0,moved:false});save();draw();live();panel();survey();toast(`${st.t} re-recorded${acc!=null?` · ±${Math.round(acc)} ft`:''}`);return}}
+    else label=st.labels?.[s.pts.length]||''}
+  else s=activeShape();
+  const p={id:uid(),lat:ll.lat,lng:ll.lng,acc:acc!=null?+acc.toFixed(1):null,n:label,nfix:nfix||0};s.pts.push(p);target=null;save();draw();live();panel();survey();
+  toast(`${label||`Pin ${s.pts.length}`} recorded${acc!=null?` · ±${Math.round(acc)} ft${nfix>1?` (avg of ${nfix})`:''}`:''}`);
+  if(st&&st.kind==='pt')setTimeout(()=>toast(`${st.t} done — tap Next when ready`),1400)}
+function avg(cb,btn){
   if(collecting){finishAvg();return}
   if(!me){toast('No GPS fix yet');return}
-  const secs=+S.avg;if(!secs){addPin(me,me.acc,1);return}
-  collecting={fixes:[{...me}],end:Date.now()+secs*1000};
-  const tick=()=>{if(!collecting)return;const left=Math.ceil((collecting.end-Date.now())/1000);if(left<=0){finishAvg();return}$('#drop').textContent=`Averaging ${left}s · tap to stop`;setTimeout(tick,250)};tick()};
-function finishAvg(){const f=collecting.fixes;collecting=null;$('#drop').textContent='Drop pin';
+  const secs=+S.avg;if(!secs){cb(me,me.acc,1);return}
+  collecting={fixes:[{...me}],end:Date.now()+secs*1000,cb,btn,label:btn.textContent};
+  const tick=()=>{if(!collecting)return;const left=Math.ceil((collecting.end-Date.now())/1000);if(left<=0){finishAvg();return}btn.textContent=`Averaging ${left}s · tap to stop`;setTimeout(tick,250)};tick()}
+function finishAvg(){const c=collecting,f=c.fixes;collecting=null;c.btn.textContent=c.label;
   let sw=0,la=0,ln=0,acc=0;for(const x of f){const w=1/Math.max(x.acc,1)**2;sw+=w;la+=x.lat*w;ln+=x.lng*w;acc+=x.acc}
-  addPin({lat:la/sw,lng:ln/sw},acc/f.length,f.length)}
+  c.cb({lat:la/sw,lng:ln/sw},acc/f.length,f.length)}
+$('#drop').onclick=e=>avg(addPin,$('#drop'));
 $('#tapAdd').onclick=()=>{tapAdd=!tapAdd;$('#tapAdd').classList.toggle('on',tapAdd);toast(tapAdd?'Tap the map to add pins to the active line/area':'Tap-to-add off')};
 map.on('click',e=>{if(tapAdd)addPin(e.latlng,null);else if(sel){sel=null;draw();panel()}});
-$('#newLine').onclick=()=>{newShape('line');toast('New line — drop pins along it');draw()};
-$('#newArea').onclick=()=>{newShape('area');toast('New area — drop a pin at each corner');draw()};
-$('#undo').onclick=()=>{const u=undoS.pop();if(!u){toast('Nothing to undo');return}S.shapes=JSON.parse(u);save();draw();panel();live()};
+$('#newLine').onclick=()=>{S.sv.on=false;survey();newShape('line');toast('New line — drop pins along it');draw()};
+$('#newArea').onclick=()=>{S.sv.on=false;survey();newShape('area');toast('New area — drop a pin at each corner');draw()};
+$('#undo').onclick=()=>{const u=undoS.pop();if(!u){toast('Nothing to undo');return}S.shapes=JSON.parse(u);save();draw();panel();live();survey()};
 $('#zi').onclick=()=>map.zoomIn();$('#zo').onclick=()=>map.zoomOut();
 $('#fol').onclick=()=>{follow=!follow;$('#fol').classList.toggle('on',follow);if(follow&&me)map.setView(me,Math.max(map.getZoom(),19))};
 
@@ -233,8 +299,11 @@ function panel(){
   }else if(pf){const{s:ps,p}=pf,i=ps.pts.indexOf(p);
     h+=`<h3>Pin ${i+1} on ${esc(ps.n)}</h3><div class="row"><label style="flex:1">Label (e.g. NE corner stake, well head)<input data-pf="n" value="${esc(p.n||'')}"></label></div>
     <p class="mut">${p.acc!=null?`Recorded at ±${Math.round(p.acc)} ft${p.nfix>1?`, average of ${p.nfix} fixes`:''}`:'Placed by tapping the map'}${p.moved?' · moved by hand':''} · ${p.lat.toFixed(7)}, ${p.lng.toFixed(7)}</p>
-    <div class="row"><button data-act="tgt">Measure to this pin</button><button data-act="delpin">Delete pin</button></div>`;
+    <div class="row"><button data-act="rerec">Re-record at my spot</button><button data-act="tgt">Measure to it</button></div>
+    <div class="row"><button data-pn="0,1">↑ 0.5′</button><button data-pn="0,-1">↓ 0.5′</button><button data-pn="-1,0">← 0.5′</button><button data-pn="1,0">→ 0.5′</button></div>
+    <div class="row"><button data-act="delpin">Delete pin</button></div><p class="mut">To fix a pin: stand on the right spot and tap Re-record (it averages using your setting), drag it on the map, or nudge it half a foot N/S/W/E.</p>`;
   }else if(s){h+=`<h3>${esc(s.n)}</h3><div class="row"><label style="flex:1">Name<input data-f="n" value="${esc(s.n)}"></label></div><div class="row"><button data-act="act">Make active</button><button data-act="del">Delete</button></div>`}
+  h+=`<h3 id="stepList">Survey steps</h3><div class="list">${STEPS.map((st,i)=>{const s=stepShape(st),n=s?s.pts.length:0,ss=stepStatus(st);return`<div class="it"><span class="sw" style="background:${st.col}"></span><div class="t">${i+1}. ${esc(st.t)}<small>${n} pin${n===1?'':'s'}${S.sv.on&&S.sv.i===i?' · current':''}</small></div><span class="badge ${ss}">${{done:'Done',skip:'Skipped',part:'Started',todo:'To do'}[ss]}</span><button data-go="${i}">Go</button></div>`}).join('')}</div>`;
   h+=`<h3>Lines, areas &amp; pins</h3><div class="list">${S.shapes.length?S.shapes.map(x=>{const L2=x.kind==='rect'?`${x.w}×${x.h} ft · ${Math.round(x.r)}°`:x.kind==='area'?`${x.pts.length} pins · ${fmt(lenFt(x.pts,true))} around · ${Math.round(areaFt(x.pts)).toLocaleString()} sq ft (${(areaFt(x.pts)/43560).toFixed(2)} ac)`:`${x.pts.length} pins${x.kind==='line'?' · '+fmt(lenFt(x.pts)):''}`;
     return`<div class="it"><span class="sw" style="background:${x.col}"></span><div class="t">${esc(x.n)}${S.active===x.id?' <b style="color:var(--flag)">· active</b>':''}<small>${L2}</small></div><button data-sel="${x.id}">Edit</button>${x.kind!=='rect'&&S.active!==x.id?`<button data-active="${x.id}">Use</button>`:''}</div>`}).join(''):'<p class="mut">Nothing yet. Walk to a corner stake and tap Drop pin.</p>'}</div>`;
   h+=`<h3>Place a footprint</h3><div class="grid">${Object.keys(RECTS).map(k=>`<button data-rect="${k}"><span class="sw" style="background:${RECTS[k].c};display:inline-block;vertical-align:-2px;margin-right:6px"></span>${PRESET_N[k]}</button>`).join('')}</div><p class="mut">Drops at your position (or map center). The house starts with its Prow end facing SE.</p>`;
@@ -253,21 +322,24 @@ M.addEventListener('input',e=>{const t=e.target,s=shp(sel);
 M.addEventListener('change',e=>{if(e.target.dataset.set==='avg'){S.avg=+e.target.value;save()}if(e.target.dataset.f)panel()});
 M.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset,s=shp(sel);
   if(d.sel){select(d.sel);M.scrollTop=0;const x=shp(d.sel);if(x){const b2=x.kind==='rect'?L.latLngBounds(corners(x)):x.pts.length?L.latLngBounds(x.pts.map(p=>[p.lat,p.lng])):null;if(b2)map.fitBounds(b2.pad(.5),{maxZoom:21})}return}
-  if(d.active){S.active=d.active;target=null;save();panel();live();return}
+  if(d.go!=null){goStep(+d.go);openMore(false);return}
+  if(d.pn){const f=findPin(sel);if(f){snap();const[x,y]=d.pn.split(',').map(Number);Object.assign(f.p,mv(f.p,x*.5/M2F,y*.5/M2F));f.p.moved=true;save();draw();live()}return}
+  if(d.act==='rerec'){const f=findPin(sel);if(f)avg((ll,acc,n)=>{snap();Object.assign(f.p,{lat:ll.lat,lng:ll.lng,acc:+acc.toFixed(1),nfix:n,moved:false});save();draw();live();panel();toast(`${f.p.n||'Pin'} re-recorded · ±${Math.round(acc)} ft`)},b);return}
+  if(d.active){S.active=d.active;S.sv.on=false;survey();target=null;save();panel();live();return}
   if(d.rect){snap();const k=d.rect,P=RECTS[k],c=me?{lat:me.lat,lng:me.lng}:map.getCenter();const r={id:uid(),kind:'rect',key:k,n:P.n,w:P.w,h:P.h,r:P.r,col:P.c,c:{lat:c.lat,lng:c.lng}};S.shapes.push(r);save();select(r.id);M.scrollTop=0;return}
   if(d.rot&&s){snap();s.r=((s.r+ +d.rot)%360+360)%360;save();draw();panel();return}
   if(d.nudge&&s){snap();const[x,y]=d.nudge.split(',').map(Number);s.c=mv(s.c,x*.5/M2F,y*.5/M2F);save();draw();return}
   const a=d.act;
   if(a==='here'&&s){if(!me){toast('No GPS fix yet');return}snap();s.c={lat:me.lat,lng:me.lng};save();draw()}
-  if(a==='del'&&s){snap();S.shapes=S.shapes.filter(x=>x!==s);if(S.active===s.id)S.active=null;sel=null;save();draw();panel();live()}
+  if(a==='del'&&s){snap();S.shapes=S.shapes.filter(x=>x!==s);if(S.active===s.id)S.active=null;sel=null;save();draw();panel();live();survey()}
   if(a==='act'&&s){S.active=s.id;save();panel();live()}
   if(a==='tgt'){target=sel;live();openMore(false)}
-  if(a==='delpin'){const f=findPin(sel);if(f){snap();f.s.pts=f.s.pts.filter(p=>p!==f.p);if(target===sel)target=null;sel=null;save();draw();panel();live()}}
+  if(a==='delpin'){const f=findPin(sel);if(f){snap();f.s.pts=f.s.pts.filter(p=>p!==f.p);if(target===sel)target=null;sel=null;save();draw();panel();live();survey()}}
   if(a==='dl')dl('lot-plan.geojson',JSON.stringify(geo(),null,1),'application/geo+json');
   if(a==='kml')dl('lot-plan.kml',kml(),'application/vnd.google-earth.kml+xml');
-  if(a==='copy')navigator.clipboard.writeText(JSON.stringify({shapes:S.shapes})).then(()=>toast('Layout copied')).catch(()=>{$('#imp').value=JSON.stringify({shapes:S.shapes});toast('Copy blocked — it’s in the box; select and copy')});
-  if(a==='imp'){try{const x=JSON.parse($('#imp').value);if(!Array.isArray(x.shapes))throw 0;snap();S.shapes=x.shapes;S.active=null;sel=null;save();draw();panel();toast('Layout loaded')}catch(_){toast('That isn’t a copied layout')}}
-  if(a==='clear'){if(b.dataset.armed){snap();S.shapes=[];S.active=null;sel=null;target=null;save();draw();panel();live();toast('Cleared — Undo brings it back')}else{b.dataset.armed=1;b.textContent='Tap again to clear';setTimeout(()=>{b.textContent='Clear everything';delete b.dataset.armed},3000)}}
+  if(a==='copy')navigator.clipboard.writeText(JSON.stringify({shapes:S.shapes,sv:S.sv})).then(()=>toast('Layout copied')).catch(()=>{$('#imp').value=JSON.stringify({shapes:S.shapes,sv:S.sv});toast('Copy blocked — it’s in the box; select and copy')});
+  if(a==='imp'){try{const x=JSON.parse($('#imp').value);if(!Array.isArray(x.shapes))throw 0;snap();S.shapes=x.shapes;if(x.sv)S.sv=x.sv;S.active=null;sel=null;save();draw();panel();survey();toast('Layout loaded')}catch(_){toast('That isn’t a copied layout')}}
+  if(a==='clear'){if(b.dataset.armed){snap();S.shapes=[];S.sv={on:true,i:0,st:{}};S.active=null;sel=null;target=null;save();draw();panel();live();survey();toast('Cleared — Undo brings it back')}else{b.dataset.armed=1;b.textContent='Tap again to clear';setTimeout(()=>{b.textContent='Clear everything';delete b.dataset.armed},3000)}}
 });
 function geo(){return{type:'FeatureCollection',features:S.shapes.flatMap(s=>{
   if(s.kind==='rect'){const c=corners(s).map(p=>[p.lng,p.lat]);return[{type:'Feature',properties:{name:s.n,width_ft:s.w,length_ft:s.h,rotation_deg:s.r},geometry:{type:'Polygon',coordinates:[[...c,c[0]]]}}]}
@@ -280,7 +352,7 @@ function kml(){const x=s=>esc(s);let b='';for(const f of geo().features){const g
   return`<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Lot plan</name>${b}</Document></kml>`}
 function dl(name,text,type){const u=URL.createObjectURL(new Blob([text],{type})),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000)}
 
-draw();live();
+draw();live();if(S.sv.on)goStep(S.sv.i);
 if(!isSecureContext)$('#gps').innerHTML='<span class="bad">Open over https</span> for GPS';
 }
 </script>
