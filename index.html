@@ -129,7 +129,7 @@ const STEPS=[
 ];
 let S={shapes:[],active:null,view:null,decl:0,avg:10,sv:{on:true,i:0,st:{}}},sel=null,target=null,me=null,heading=null,follow=false,tapAdd=false,undoS=[],collecting=null;
 try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.shapes)S=Object.assign(S,d)}catch(e){}
-if(!S.units)S.units=[];
+if(!S.units)S.units=[];S.units.forEach(U=>U.comps.forEach(c=>{if(c.k==='house'&&c.pr==null)c.pr=4}));if(!S.dims)S.dims={};
 if(!S.sv)S.sv={on:!S.shapes.length,i:0,st:{}};
 const save=()=>{try{S.view={c:map.getCenter(),z:map.getZoom()};localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 const snap=()=>{undoS.push(JSON.stringify({s:S.shapes,u:S.units}));if(undoS.length>80)undoS.shift()};
@@ -150,35 +150,52 @@ function corners(r){const c=r.c,hw=r.w/2/M2F,hh=r.h/2/M2F,a=r.r*D,u=[Math.sin(a)
   return[[1,1],[1,-1],[-1,-1],[-1,1]].map(([i,j])=>mv(c,u[0]*hh*i+v[0]*hw*j,u[1]*hh*i+v[1]*hw*j))}
 // ---------- home layout unit (house-relative, exact sizes) ----------
 // local frame: a = feet toward the Prow end (+) / End (−); b = feet toward the Back (+) / Front (−)
-const CN=['Prow/Front','Prow/Back','End/Back','End/Front'];
+const CN=['Prow/Front','Prow/Back','End/Back','End/Front','Prow tip'];
 const COMPS=()=>[
- {k:'house',n:'House',a:0,b:0,la:56,lb:27,col:'#2b2f33',on:true,lock:false},
+ {k:'house',n:'House',a:0,b:0,la:56,lb:27,pr:4,col:'#2b2f33',on:true,lock:false},
  {k:'yard',n:'Fenced yard',a:0,b:41.5,la:56,lb:56,col:'#5fae46',on:true,lock:false},
- {k:'deck',n:'Back deck',a:0,b:18.5,la:26,lb:10,col:'#a8774c',on:true,lock:false},
+ {k:'deck',n:'Back deck',a:0,b:18.5,la:26,lb:10,dp:15,col:'#a8774c',on:true,lock:false},
  {k:'tub',n:'Hot tub',a:9,b:18.5,la:7,lb:7,col:'#3d8c97',on:true,lock:false},
  {k:'shed',n:'Shed',a:-22,b:65.5,la:12,lb:8,col:'#8b7a63',on:true,lock:false}];
+const DEF_DIMS={house:[56,27],yard:[56,56],deck:[26,10],tub:[7,7],shed:[12,8],conex:[40,8],box:[20,20]};
+const DIM_N={house:'House',yard:'Fenced yard',deck:'Back deck',tub:'Hot tub',shed:'Shed',conex:'Conex',box:'Custom area'};
+const dim=k=>(S.dims&&S.dims[k])||DEF_DIMS[k];
+// deck is permanently attached to the Back wall; dp = feet from the house's Prow/Back corner to the deck's Prow-side edge
+function attachDeck(cs){const H=cs.find(c=>c.k==='house'),Dk=cs.find(c=>c.k==='deck'),T=cs.find(c=>c.k==='tub');if(!H||!Dk)return;
+  if(Dk.dp==null)Dk.dp=H.a+H.la/2-(Dk.a+Dk.la/2);Dk.on=true;
+  const na=H.a+H.la/2-Dk.dp-Dk.la/2,nb=H.b+H.lb/2+Dk.lb/2,da=na-Dk.a,db=nb-Dk.b;Dk.a=na;Dk.b=nb;
+  if(T&&!T.lock&&(da||db)){T.a+=da;T.b+=db}}
+function anchor(cs){const g=k=>cs.find(c=>c.k===k),H=g('house'),Y=g('yard'),Dk=g('deck'),T=g('tub'),Sh=g('shed');
+  if(Y&&!Y.lock){Y.a=H.a;Y.b=H.b+H.lb/2+Y.lb/2}
+  attachDeck(cs);
+  if(T&&!T.lock&&Dk){T.a=Dk.a+Dk.la/2-T.la/2-1;T.b=Dk.b}
+  if(Sh&&!Sh.lock&&Y){Sh.a=Y.a-Y.la/2+Sh.la/2;Sh.b=Y.b+Y.lb/2-Sh.lb/2}}
+const newComps=()=>{const cs=COMPS();cs.forEach(c=>{[c.la,c.lb]=dim(c.k);if(c.k==='house')c.pr=S.prow??4;if(c.k==='deck')c.dp=S.deckdp??15});anchor(cs);return cs};
 const unit=id=>S.units.find(u=>u.id===id);
 const uLocked=U=>!!U.comps.find(c=>c.k==='house')?.lock;
 function uxy(U,a,b){const r=U.r*D,f=U.flip?-1:1,am=a/M2F,bm=b*f/M2F;return mv(U.c,Math.sin(r)*am+Math.cos(r)*bm,Math.cos(r)*am-Math.sin(r)*bm)}
+const tip=(U,c)=>uxy(U,c.a+c.la/2+(c.pr||0),c.b);
+const cpoints=(U,c)=>{const cs=ccorners(U,c);return c.k==='house'&&c.pr>0?[...cs,tip(U,c)]:cs};
+const outline=(U,c)=>{const cs=ccorners(U,c);return c.k==='house'&&c.pr>0?[cs[0],tip(U,c),cs[1],cs[2],cs[3]]:cs};
 function ccorners(U,c){const ha=c.la/2,hb=c.lb/2;return[[ha,-hb],[ha,hb],[-ha,hb],[-ha,-hb]].map(([x,y])=>uxy(U,c.a+x,c.b+y))}
 const unitPolys=new Map();
-function refreshUnit(U){for(const[l,c,prow]of unitPolys.get(U.id)||[]){const cs=ccorners(U,c);l.setLatLngs(prow?[cs[0],cs[1]]:cs)}const rv=document.getElementById('urv');if(rv)rv.textContent=`${Math.round(U.r)}° ${card(U.r)}`}
+function refreshUnit(U){for(const[l,c,prow]of unitPolys.get(U.id)||[]){const cs=ccorners(U,c);l.setLatLngs(prow?(c.pr>0?[cs[0],tip(U,c),cs[1]]:[cs[0],cs[1]]):outline(U,c))}const rv=document.getElementById('urv');if(rv)rv.textContent=`${Math.round(U.r)}° ${card(U.r)}`}
 function drawUnits(){
   unitPolys.clear();const z=map.getZoom();
-  for(const U of S.units){const on=sel===U.id,locked=uLocked(U),arr=[];unitPolys.set(U.id,arr);
+  for(const U of S.units){attachDeck(U.comps);const on=sel===U.id,locked=uLocked(U),arr=[];unitPolys.set(U.id,arr);
     for(const c of U.comps){if(!c.on)continue;const cs=ccorners(U,c);
-      const p=L.polygon(cs,{color:on?'#ff6a1f':c.k==='house'?'#ffffff':c.col,weight:on?3:2,fillColor:c.col,fillOpacity:c.k==='yard'?.14:.62,dashArray:c.lock?null:'6 4'}).on('click',e=>{L.DomEvent.stop(e);select(U.id)}).addTo(drawn);arr.push([p,c]);
-      if(c.k==='house'){arr.push([L.polyline([cs[0],cs[1]],{color:'#ff6a1f',weight:5,interactive:false}).addTo(drawn),c,true]);
-        if(z>=19){const ha=c.la/2,hb=c.lb/2;lbl(uxy(U,c.a+ha+3,c.b),'Prow').addTo(drawn);lbl(uxy(U,c.a-ha-3,c.b),'End').addTo(drawn);lbl(uxy(U,c.a,c.b-hb-3),'Front').addTo(drawn)}}
+      const p=L.polygon(outline(U,c),{color:on?'#ff6a1f':c.k==='house'?'#ffffff':c.col,weight:on?3:2,fillColor:c.col,fillOpacity:c.k==='yard'?.14:.62,dashArray:c.lock?null:'6 4'}).on('click',e=>{L.DomEvent.stop(e);select(U.id)}).addTo(drawn);arr.push([p,c]);
+      if(c.k==='house'){arr.push([L.polyline(c.pr>0?[cs[0],tip(U,c),cs[1]]:[cs[0],cs[1]],{color:'#ff6a1f',weight:5,interactive:false}).addTo(drawn),c,true]);
+        if(z>=19){const ha=c.la/2,hb=c.lb/2;lbl(uxy(U,c.a+ha+(c.pr||0)+3,c.b),'Prow').addTo(drawn);lbl(uxy(U,c.a-ha-3,c.b),'End').addTo(drawn);lbl(uxy(U,c.a,c.b-hb-3),'Front').addTo(drawn)}}
       if(c.k!=='tub'||z>=21)lbl(uxy(U,c.a,c.b+(c.k==='house'?-4:0)),`${c.n} ${c.lb}×${c.la}${c.lock?' · locked':''}`).addTo(drawn);
-      if(z>=19)cs.forEach((ll,i)=>L.circleMarker(ll,{radius:7,color:'#fff',weight:2,fillColor:c.k==='house'?'#ff6a1f':c.col,fillOpacity:1}).on('click',e=>{L.DomEvent.stop(e);target={u:U.id,ck:c.k,i};draw();live();toast(`Live tape → ${c.n} ${CN[i]} corner`)}).addTo(drawn));
+      if(z>=19)cpoints(U,c).forEach((ll,i)=>L.circleMarker(ll,{radius:7,color:'#fff',weight:2,fillColor:c.k==='house'?'#ff6a1f':c.col,fillOpacity:1}).on('click',e=>{L.DomEvent.stop(e);target={u:U.id,ck:c.k,i};draw();live();toast(`Live tape → ${c.n} ${CN[i]}${i<4?' corner':''}`)}).addTo(drawn));
     }
     if(on&&!locked){
       const hd=(ll,html,sz)=>L.marker(ll,{draggable:true,zIndexOffset:900,icon:L.divIcon({className:'',html,iconSize:[sz,sz],iconAnchor:[sz/2,sz/2]})});
       hd(U.c,'<div class="pin sel" style="background:#ff6a1f;width:30px;height:30px" title="Drag to move"></div>',30)
         .on('dragstart',snap).on('drag',e=>{const g=e.target.getLatLng();U.c={lat:g.lat,lng:g.lng};refreshUnit(U)}).on('dragend',()=>{save();draw();live()}).addTo(drawn);
       const hs=U.comps.find(c=>c.k==='house');
-      hd(uxy(U,hs.a+hs.la/2+14,hs.b),'<div style="width:34px;height:34px;border-radius:50%;background:#fff;color:#111;display:grid;place-items:center;font:700 18px Barlow;box-shadow:0 1px 6px #000" title="Drag to rotate">⟳</div>',34)
+      hd(uxy(U,hs.a+hs.la/2+(hs.pr||0)+12,hs.b),'<div style="width:34px;height:34px;border-radius:50%;background:#fff;color:#111;display:grid;place-items:center;font:700 18px Barlow;box-shadow:0 1px 6px #000" title="Drag to rotate">⟳</div>',34)
         .on('dragstart',snap).on('drag',e=>{U.r=Math.round(brg(U.c,e.target.getLatLng())*2)/2;refreshUnit(U)}).on('dragend',()=>{save();draw();live();panel()}).addTo(drawn);
     }
   }
@@ -257,7 +274,7 @@ if(!(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.
 
 // ---------- live tape ----------
 function tgtPoint(){
-  if(target&&typeof target==='object'){const U=unit(target.u),c=U&&U.comps.find(x=>x.k===target.ck);if(c&&c.on)return{ll:ccorners(U,c)[target.i],n:`${c.n} ${CN[target.i]} corner`};target=null}
+  if(target&&typeof target==='object'){const U=unit(target.u),c=U&&U.comps.find(x=>x.k===target.ck);if(c&&c.on&&cpoints(U,c)[target.i])return{ll:cpoints(U,c)[target.i],n:`${c.n} ${CN[target.i]}${target.i<4?' corner':''}`};target=null}
   if(target){const f=findPin(target);if(f)return{ll:f.p,n:f.p.n||`${f.s.n} pin ${f.s.pts.indexOf(f.p)+1}`}}
   const a=shp(S.active);if(a&&a.pts&&a.pts.length){const p=a.pts[a.pts.length-1];return{ll:p,n:`last pin of ${a.n}`}}
   return null}
@@ -344,9 +361,10 @@ function unitPanel(U){const L0=uLocked(U),fit=S.shapes.find(x=>x.step==='house'&
   <p class="mut">Drag the orange dot to move the whole layout, or the ⟳ handle past the Prow end to spin it. Every piece keeps its exact size and spacing.</p>`;
   h+=`<div class="row"><button data-u="lockall" class="pri">Confirm &amp; lock all</button><button data-u="unlockall">Unlock all</button></div>`;
   for(const c of U.comps){const d=c.lock?'disabled':'',inp=(f,l)=>`<label>${l}<input class="n" type="number" step="0.5" inputmode="decimal" data-c="${c.k}" data-cf="${f}" value="${c[f]}" ${d}></label>`;
-    h+=`<div style="border-top:1px solid var(--line);padding-top:8px;margin-top:8px"><div class="row" style="justify-content:space-between;margin-bottom:6px"><b><span class="sw" style="background:${c.col};display:inline-block;margin-right:6px;vertical-align:-2px"></span>${esc(c.n)} <span class="mut">${c.lb}×${c.la} ft</span></b><span style="display:flex;gap:6px">${c.k!=='house'?`<button data-c="${c.k}" data-cf="on">${c.on?'Hide':'Show'}</button>`:''}<button data-c="${c.k}" data-cf="lock" class="${c.lock?'on':''}">${c.lock?'Locked ✓':'Lock'}</button></span></div>`;
-    if(c.on&&!c.lock){h+=`<div class="row">${inp('la','Length along house')}${inp('lb','Depth')}${c.k!=='house'?inp('a','Toward Prow (− End)')+inp('b','Out the Back (− Front)'):''}</div>`;
-      if(c.k!=='house')h+=`<div class="row"><button data-c="${c.k}" data-cf="na" data-v="0.5">Prow 0.5′</button><button data-c="${c.k}" data-cf="na" data-v="-0.5">End 0.5′</button><button data-c="${c.k}" data-cf="nb" data-v="0.5">Back 0.5′</button><button data-c="${c.k}" data-cf="nb" data-v="-0.5">Front 0.5′</button></div>`}
+    h+=`<div style="border-top:1px solid var(--line);padding-top:8px;margin-top:8px"><div class="row" style="justify-content:space-between;margin-bottom:6px"><b><span class="sw" style="background:${c.col};display:inline-block;margin-right:6px;vertical-align:-2px"></span>${esc(c.n)} <span class="mut">${c.lb}×${c.la} ft${c.k==='house'&&c.pr>0?` + ${c.pr}′ prow`:''}</span></b><span style="display:flex;gap:6px">${c.k!=='house'&&c.k!=='deck'?`<button data-c="${c.k}" data-cf="on">${c.on?'Hide':'Show'}</button>`:''}<button data-c="${c.k}" data-cf="lock" class="${c.lock?'on':''}">${c.lock?'Locked ✓':'Lock'}</button></span></div>`;
+    if(c.on&&!c.lock){h+=`<div class="row">${inp('la','Length along house')}${inp('lb','Depth')}${c.k==='house'?inp('pr','Prow sticks out'):''}${c.k==='deck'?inp('dp','From Prow-side corner'):''}${c.k!=='house'&&c.k!=='deck'?inp('a','Toward Prow (− End)')+inp('b','Out the Back (− Front)'):''}</div>`;
+      if(c.k==='deck')h+=`<div class="row"><button data-c="deck" data-cf="ndp" data-v="-0.5">Toward Prow 0.5′</button><button data-c="deck" data-cf="ndp" data-v="0.5">Toward End 0.5′</button></div><p class="mut" style="margin:0">Always attached to the Back wall. The distance runs along the Back wall from the house's Prow/Back corner to the deck's Prow-side edge (negative means it runs past the corner). The hot tub moves with it.</p>`;
+      if(c.k!=='house'&&c.k!=='deck')h+=`<div class="row"><button data-c="${c.k}" data-cf="na" data-v="0.5">Prow 0.5′</button><button data-c="${c.k}" data-cf="na" data-v="-0.5">End 0.5′</button><button data-c="${c.k}" data-cf="nb" data-v="0.5">Back 0.5′</button><button data-c="${c.k}" data-cf="nb" data-v="-0.5">Front 0.5′</button></div>`}
     if(c.k==='house'&&!c.lock)h+=`<p class="mut" style="margin:0">Locking the House locks where the whole layout sits and how it's turned.</p>`;
     h+='</div>'}
   h+=`<div class="row" style="margin-top:10px"><button data-u="del">Delete layout</button></div>`;
@@ -373,9 +391,14 @@ function panel(){
   h+=`<h3 id="stepList">Survey steps</h3><div class="list">${STEPS.map((st,i)=>{const s=stepShape(st),n=s?s.pts.length:0,ss=stepStatus(st);return`<div class="it"><span class="sw" style="background:${st.col}"></span><div class="t">${i+1}. ${esc(st.t)}<small>${n} pin${n===1?'':'s'}${S.sv.on&&S.sv.i===i?' · current':''}</small></div><span class="badge ${ss}">${{done:'Done',skip:'Skipped',part:'Started',todo:'To do'}[ss]}</span><button data-go="${i}">Go</button></div>`}).join('')}</div>`;
   h+=`<h3>Lines, areas &amp; pins</h3><div class="list">${S.shapes.length?S.shapes.map(x=>{const L2=x.kind==='rect'?`${x.w}×${x.h} ft · ${Math.round(x.r)}°`:x.kind==='area'?`${x.pts.length} pins · ${fmt(lenFt(x.pts,true))} around · ${Math.round(areaFt(x.pts)).toLocaleString()} sq ft (${(areaFt(x.pts)/43560).toFixed(2)} ac)`:`${x.pts.length} pins${x.kind==='line'?' · '+fmt(lenFt(x.pts)):''}`;
     return`<div class="it"><span class="sw" style="background:${x.col}"></span><div class="t">${esc(x.n)}${S.active===x.id?' <b style="color:var(--flag)">· active</b>':''}<small>${L2}</small></div><button data-sel="${x.id}">Edit</button>${x.kind!=='rect'&&S.active!==x.id?`<button data-active="${x.id}">Use</button>`:''}</div>`}).join(''):'<p class="mut">Nothing yet. Walk to a corner stake and tap Drop pin.</p>'}</div>`;
-  h+=`<h3>Place a footprint</h3><div class="grid"><button data-unit="1" style="grid-column:1/-1"><span class="sw" style="background:#2b2f33;display:inline-block;vertical-align:-2px;margin-right:6px"></span>Home layout — house 27×56 + yard 56×56 + deck + hot tub + shed, exact sizes, moves as one</button>${['conex','box'].map(k=>`<button data-rect="${k}"><span class="sw" style="background:${RECTS[k].c};display:inline-block;vertical-align:-2px;margin-right:6px"></span>${PRESET_N[k]}</button>`).join('')}</div><p class="mut">Drops at your position (or map center) with the Prow end facing SE and the yard off the Back. If you've pinned house corners, it fits itself to them.</p>`;
+  h+=`<h3>Place a footprint</h3><div class="grid"><button data-unit="1" style="grid-column:1/-1"><span class="sw" style="background:#2b2f33;display:inline-block;vertical-align:-2px;margin-right:6px"></span>Home layout — house ${dim('house')[1]}×${dim('house')[0]} + yard ${dim('yard')[1]}×${dim('yard')[0]} + deck + hot tub + shed, exact sizes, moves as one</button>${['conex','box'].map(k=>`<button data-rect="${k}"><span class="sw" style="background:${RECTS[k].c};display:inline-block;vertical-align:-2px;margin-right:6px"></span>${DIM_N[k]} ${dim(k)[1]}×${dim(k)[0]}</button>`).join('')}</div><p class="mut">Drops at your position (or map center) with the Prow end facing SE and the yard off the Back. If you've pinned house corners, it fits itself to them.</p>`;
   h+=`<h3>Settings</h3><div class="row"><label>Pin averaging<select data-set="avg">${[[0,'Off — instant'],[5,'5 seconds'],[10,'10 seconds'],[30,'30 seconds'],[60,'60 seconds']].map(([v,t])=>`<option value="${v}" ${+S.avg===v?'selected':''}>${t}</option>`).join('')}</select></label><label>Compass correction °<input class="n" data-set="decl" type="number" inputmode="decimal" value="${S.decl}"></label></div>
   <p class="mut">Averaging: stand still on the spot; the pin is the accuracy-weighted mean of every fix in that window. Compass correction adds degrees to the phone's heading — use it if your phone reports magnetic north and you want true north.</p>`;
+  h+=`<h3>Sizes</h3><p class="mut" style="margin-top:0">Length runs along the house (Prow to End); depth runs out from it. New layouts use these sizes.</p>
+  <div class="list">${Object.keys(DEF_DIMS).map(k=>{const v=dim(k),ch=String(v)!==String(DEF_DIMS[k]);return`<div class="it"><div class="t">${DIM_N[k]}<small>${ch?`plan size was ${DEF_DIMS[k][1]}×${DEF_DIMS[k][0]}`:'plan size'}</small></div><label>Length<input class="n" type="number" step="0.5" inputmode="decimal" data-dim="${k}" data-di="0" value="${v[0]}"></label><label>Depth<input class="n" type="number" step="0.5" inputmode="decimal" data-dim="${k}" data-di="1" value="${v[1]}"></label></div>`}).join('')}</div>
+  <div class="list"><div class="it"><div class="t">Prow end<small>how far the prow's point sticks out past the end wall${S.prow==null?' · placeholder, confirm with the dealer':''}</small></div><label>Projection<input class="n" type="number" step="0.5" inputmode="decimal" data-prow="1" value="${S.prow??4}"></label></div><div class="it"><div class="t">Deck position<small>from the house's Prow/Back corner to the deck's Prow-side edge</small></div><label>Distance<input class="n" type="number" step="0.5" inputmode="decimal" data-deckdp="1" value="${S.deckdp??15}"></label></div></div>
+  <div class="row" style="margin-top:8px"><button class="pri" data-act="applydims">Apply to my layout</button><button data-act="resetdims">Reset to plan sizes</button></div>
+  <p class="mut">Apply resizes every unlocked piece and keeps it attached: yard and deck against the Back, hot tub on the deck, shed in the yard's far corner. Locked pieces stay as they are.</p>`;
   h+=`<h3>Export / back up</h3><div class="row"><button data-act="dl">Download GeoJSON</button><button data-act="kml">Download KML (Google Earth)</button><button data-act="copy">Copy</button></div>
   <textarea id="imp" rows="3" placeholder="Paste a copied layout to load it" style="min-height:70px;font:13px ui-monospace,monospace"></textarea><div class="row" style="margin-top:8px"><button data-act="imp">Load pasted layout</button><button data-act="clear" id="clr">Clear everything</button></div>`;
   $('#more').innerHTML=h;
@@ -384,13 +407,16 @@ const M=$('#more');
 M.addEventListener('focusin',e=>{if(e.target.matches('[data-f],[data-pf],[data-c],[data-u]'))snap()});
 M.addEventListener('input',e=>{const t=e.target,s=shp(sel),U=unit(sel);
   if(U&&t.dataset.u==='r'){U.r=+t.value;refreshUnit(U);save();return}
-  if(U&&t.dataset.c&&t.tagName==='INPUT'){const c=U.comps.find(x=>x.k===t.dataset.c),v=parseFloat(t.value);if(c&&!isNaN(v)&&(v>0||t.dataset.cf==='a'||t.dataset.cf==='b')){c[t.dataset.cf]=v;draw();save()}return}
+  if(U&&t.dataset.c&&t.tagName==='INPUT'){const c=U.comps.find(x=>x.k===t.dataset.c),v=parseFloat(t.value);if(c&&!isNaN(v)&&(v>0||['a','b','pr','dp'].includes(t.dataset.cf))){c[t.dataset.cf]=v;draw();save()}return}
   if(t.dataset.f&&s){const f=t.dataset.f;if(f==='n')s.n=t.value;else{const v=parseFloat(t.value);if(!(v>=0))return;s[f]=v;if(f==='r')$('#rv').textContent=`${Math.round(v)}° ${card(v)}`}draw();save()}
   if(t.dataset.pf){const f=findPin(sel);if(f){f.p.n=t.value;draw();save()}}
+  if(t.dataset.deckdp){const v=parseFloat(t.value);if(!isNaN(v)){S.deckdp=v;save()}return}
+  if(t.dataset.prow){const v=parseFloat(t.value);if(v>=0){S.prow=v;save()}return}
+  if(t.dataset.dim){const v=parseFloat(t.value);if(v>0){S.dims[t.dataset.dim]=[...dim(t.dataset.dim)];S.dims[t.dataset.dim][+t.dataset.di]=v;save()}return}
   if(t.dataset.set==='decl'){S.decl=parseFloat(t.value)||0;save()}});
 M.addEventListener('change',e=>{if(e.target.dataset.u==='r'){draw();return}if(e.target.dataset.c&&e.target.tagName==='INPUT'){panel();return}if(e.target.dataset.set==='avg'){S.avg=+e.target.value;save()}if(e.target.dataset.f)panel()});
 M.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset,s=shp(sel),U=unit(sel);
-  if(d.unit){snap();const c=me?{lat:me.lat,lng:me.lng}:map.getCenter();const N={id:uid(),n:'Home layout',c:{lat:c.lat,lng:c.lng},r:135,flip:true,comps:COMPS()};S.units.push(N);const f=fitHouse(N);save();select(N.id);M.scrollTop=0;
+  if(d.unit){snap();const c=me?{lat:me.lat,lng:me.lng}:map.getCenter();const N={id:uid(),n:'Home layout',c:{lat:c.lat,lng:c.lng},r:135,flip:true,comps:newComps()};S.units.push(N);const f=fitHouse(N);save();select(N.id);M.scrollTop=0;
     const hs=N.comps[0];map.fitBounds(L.latLngBounds([...ccorners(N,N.comps[1]),...ccorners(N,hs)]).pad(.3),{maxZoom:21});if(f)toast(`Fitted to ${f.n} house-corner pins · ${fmt(f.rms)} average mismatch`);return}
   if(U){
     if(d.ur){snap();U.r=((U.r+ +d.ur)%360+360)%360;refreshUnit(U);const rg=M.querySelector('[data-u="r"]');if(rg)rg.value=U.r;save();return}
@@ -398,6 +424,7 @@ M.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;c
     if(d.c){const c=U.comps.find(x=>x.k===d.c);if(!c)return;snap();
       if(d.cf==='on')c.on=!c.on;
       if(d.cf==='lock'){if(c.lock&&!b.dataset.armed){b.dataset.armed=1;b.textContent='Tap to unlock';setTimeout(()=>{if(b.isConnected){b.textContent='Locked ✓';delete b.dataset.armed}},3000);undoS.pop();return}c.lock=!c.lock;toast(c.lock?`${c.n} locked`:`${c.n} unlocked`)}
+      if(d.cf==='ndp')c.dp+= +d.v;
       if(d.cf==='na')c.a+= +d.v;if(d.cf==='nb')c.b+= +d.v;
       save();draw();panel();live();return}
     const a=d.u;
@@ -413,7 +440,7 @@ M.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;c
   if(d.pn){const f=findPin(sel);if(f){snap();const[x,y]=d.pn.split(',').map(Number);Object.assign(f.p,mv(f.p,x*.5/M2F,y*.5/M2F));f.p.moved=true;save();draw();live()}return}
   if(d.act==='rerec'){const f=findPin(sel);if(f)avg((ll,acc,n)=>{snap();Object.assign(f.p,{lat:ll.lat,lng:ll.lng,acc:+acc.toFixed(1),nfix:n,moved:false});save();draw();live();panel();toast(`${f.p.n||'Pin'} re-recorded · ±${Math.round(acc)} ft`)},b);return}
   if(d.active){S.active=d.active;S.sv.on=false;survey();target=null;save();panel();live();return}
-  if(d.rect){snap();const k=d.rect,P=RECTS[k],c=me?{lat:me.lat,lng:me.lng}:map.getCenter();const r={id:uid(),kind:'rect',key:k,n:P.n,w:P.w,h:P.h,r:P.r,col:P.c,c:{lat:c.lat,lng:c.lng}};S.shapes.push(r);save();select(r.id);M.scrollTop=0;return}
+  if(d.rect){snap();const k=d.rect,P=RECTS[k],c=me?{lat:me.lat,lng:me.lng}:map.getCenter();const r={id:uid(),kind:'rect',key:k,n:P.n,w:dim(k)[1],h:dim(k)[0],r:P.r,col:P.c,c:{lat:c.lat,lng:c.lng}};S.shapes.push(r);save();select(r.id);M.scrollTop=0;return}
   if(d.rot&&s){snap();s.r=((s.r+ +d.rot)%360+360)%360;save();draw();panel();return}
   if(d.nudge&&s){snap();const[x,y]=d.nudge.split(',').map(Number);s.c=mv(s.c,x*.5/M2F,y*.5/M2F);save();draw();return}
   const a=d.act;
@@ -422,13 +449,17 @@ M.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;c
   if(a==='act'&&s){S.active=s.id;save();panel();live()}
   if(a==='tgt'){target=sel;live();openMore(false)}
   if(a==='delpin'){const f=findPin(sel);if(f){snap();f.s.pts=f.s.pts.filter(p=>p!==f.p);if(target===sel)target=null;sel=null;save();draw();panel();live();survey()}}
+  if(a==='applydims'){snap();let n=0,sk=0;for(const U of S.units){for(const c of U.comps){if(c.lock){sk++;continue}if(c.k==='house'&&c.pr!==(S.prow??4)){c.pr=S.prow??4;n++}if(c.k==='deck'&&c.dp!==(S.deckdp??15)){c.dp=S.deckdp??15;n++}const[la,lb]=dim(c.k);if(c.la!==la||c.lb!==lb){c.la=la;c.lb=lb;n++}}anchor(U.comps)}
+    for(const x of S.shapes)if(x.kind==='rect'&&DEF_DIMS[x.key]&&!['house','yard','deck','tub','shed'].includes(x.key)){const[la,lb]=dim(x.key);if(x.h!==la||x.w!==lb){x.h=la;x.w=lb;n++}}
+    save();draw();panel();live();toast(S.units.length||n?`${n} piece${n===1?'':'s'} resized${sk?` · ${sk} locked left as-is`:''}`:'No layout yet — sizes will be used when you place one')}
+  if(a==='resetdims'){S.dims={};delete S.prow;delete S.deckdp;save();panel();toast('Sizes reset to plan — tap Apply to update your layout')}
   if(a==='dl')dl('lot-plan.geojson',JSON.stringify(geo(),null,1),'application/geo+json');
   if(a==='kml')dl('lot-plan.kml',kml(),'application/vnd.google-earth.kml+xml');
   if(a==='copy')navigator.clipboard.writeText(JSON.stringify({shapes:S.shapes,units:S.units,sv:S.sv})).then(()=>toast('Layout copied')).catch(()=>{$('#imp').value=JSON.stringify({shapes:S.shapes,units:S.units,sv:S.sv});toast('Copy blocked — it’s in the box; select and copy')});
   if(a==='imp'){try{const x=JSON.parse($('#imp').value);if(!Array.isArray(x.shapes))throw 0;snap();S.shapes=x.shapes;S.units=x.units||[];if(x.sv)S.sv=x.sv;S.active=null;sel=null;save();draw();panel();survey();toast('Layout loaded')}catch(_){toast('That isn’t a copied layout')}}
   if(a==='clear'){if(b.dataset.armed){snap();S.shapes=[];S.units=[];S.sv={on:true,i:0,st:{}};S.active=null;sel=null;target=null;save();draw();panel();live();survey();toast('Cleared — Undo brings it back')}else{b.dataset.armed=1;b.textContent='Tap again to clear';setTimeout(()=>{b.textContent='Clear everything';delete b.dataset.armed},3000)}}
 });
-function geo(){const uf=S.units.flatMap(U=>U.comps.filter(c=>c.on).map(c=>{const p=ccorners(U,c).map(q=>[q.lng,q.lat]);return{type:'Feature',properties:{name:`${U.n}: ${c.n}`,length_ft:c.la,depth_ft:c.lb,prow_bearing_deg:U.r,locked:!!c.lock,corners:CN},geometry:{type:'Polygon',coordinates:[[...p,p[0]]]}}}));
+function geo(){const uf=S.units.flatMap(U=>U.comps.filter(c=>c.on).map(c=>{const p=outline(U,c).map(q=>[q.lng,q.lat]);return{type:'Feature',properties:{name:`${U.n}: ${c.n}`,length_ft:c.la,depth_ft:c.lb,prow_projection_ft:c.k==='house'?c.pr||0:undefined,prow_bearing_deg:U.r,locked:!!c.lock,corners:CN},geometry:{type:'Polygon',coordinates:[[...p,p[0]]]}}}));
   return{type:'FeatureCollection',features:[...uf,...S.shapes.flatMap(s=>{
   if(s.kind==='rect'){const c=corners(s).map(p=>[p.lng,p.lat]);return[{type:'Feature',properties:{name:s.n,width_ft:s.w,length_ft:s.h,rotation_deg:s.r},geometry:{type:'Polygon',coordinates:[[...c,c[0]]]}}]}
   const c=s.pts.map(p=>[p.lng,p.lat]),out=s.pts.map((p,i)=>({type:'Feature',properties:{name:p.n||`${s.n} pin ${i+1}`,accuracy_ft:p.acc},geometry:{type:'Point',coordinates:[p.lng,p.lat]}}));
